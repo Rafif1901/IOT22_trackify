@@ -35,6 +35,14 @@ bool initSharedResources(){
   return true;
 }
 
+uint32_t getPlaybackPositionMs(const PlayerState &state){
+  uint32_t position = state.positionMs;
+  if(state.isPlaying){
+    position += millis() - state.positionStampMs;
+  }
+  return (position > state.durationMs) ? state.durationMs : position;
+}
+
 const char* getModeName(ButtonMode mode){
   switch(mode){
     case MODE_PLAYBACK:

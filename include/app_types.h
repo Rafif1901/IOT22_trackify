@@ -31,6 +31,9 @@ struct PlayerState{
   char currentTitle[TITLE_MAX_LEN];
   char currentArtist[ARTIST_MAX_LEN];
   bool isPlaying;
+  uint32_t durationMs;       //0 = belum ada lagu
+  uint32_t positionMs;       //posisi lagu saat positionStampMs dicatat
+  uint32_t positionStampMs;  //millis() saat positionMs dicatat
   int volume;
   ButtonMode activeMode;
   uint8_t queuedCount;
