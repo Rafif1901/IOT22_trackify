@@ -4,12 +4,19 @@
 #include "config.h"
 #include <string.h>
 
+static void setPlaybackPosition(uint32_t positionMs){
+  globalPlayerState.positionMs = positionMs;
+  globalPlayerState.positionStampMs = millis();
+}
+
 static bool loadNextSongFromQueue(){
   SongRequest nextSong;
   if(xQueueReceive(song_queue, &nextSong, 0) == pdPASS){
     snprintf(globalPlayerState.currentTitle, TITLE_MAX_LEN, "%s", nextSong.title);
     snprintf(globalPlayerState.currentArtist, ARTIST_MAX_LEN, "%s", nextSong.artist);
     globalPlayerState.isPlaying = true;
+    globalPlayerState.durationMs = SONG_DUMMY_DURATION_MS;
+    setPlaybackPosition(0);
     globalPlayerState.queuedCount = (uint8_t)uxQueueMessagesWaiting(song_queue);
     return true;
   }
@@ -43,6 +50,7 @@ void CommandExecutorTask(void * pvParameters){
               }
             }
             else{
+              setPlaybackPosition(getPlaybackPositionMs(globalPlayerState));
               globalPlayerState.isPlaying = true;
               Serial.printf("  -> Resume: %s - %s\n",
                 globalPlayerState.currentTitle,
@@ -51,6 +59,7 @@ void CommandExecutorTask(void * pvParameters){
             break;
 
           case CMD_PAUSE:
+            setPlaybackPosition(getPlaybackPositionMs(globalPlayerState));
             globalPlayerState.isPlaying = false;
             Serial.println("  -> Status: PAUSED");
             break;
@@ -68,6 +77,7 @@ void CommandExecutorTask(void * pvParameters){
             break;
 
           case CMD_PREV:
+            setPlaybackPosition(0);
             Serial.printf("  -> Rewind / Previous track: %s\n", globalPlayerState.currentTitle);
             break;
 

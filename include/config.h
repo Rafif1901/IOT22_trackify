@@ -35,3 +35,6 @@
 #define VOL_STEP 10
 #define VOL_MIN 0
 #define VOL_MAX 100
+
+//Durasi lagu dummy (3:20) sampai ada data dari Spotify
+#define SONG_DUMMY_DURATION_MS 200000UL

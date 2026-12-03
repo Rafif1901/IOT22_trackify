@@ -11,5 +11,6 @@ extern TimerHandle_t buzzerTimerHandle;
 extern PlayerState globalPlayerState;
 
 bool initSharedResources();
+uint32_t getPlaybackPositionMs(const PlayerState &state);
 const char* getModeName(ButtonMode mode);
 const char* getCommandName(CommandType cmd);
