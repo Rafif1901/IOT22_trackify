@@ -2,7 +2,6 @@
 #include "shared_resources.h"
 #include "app_types.h"
 #include "config.h"
-#include "sample_cover.h"
 #include <SPI.h>
 #include <string.h>
 #include <Adafruit_GFX.h>
@@ -50,6 +49,11 @@ static int drawnBarWidth = -1;
 static uint32_t drawnSecond = 0;
 static bool needFullRedraw = true;
 static volatile bool screenAsleep = false;
+
+//Cover JPEG dari Spotify, dilindungi mutexDisplay
+static uint8_t coverJpg[COVER_MAX_BYTES];
+static size_t coverLen = 0;
+static bool coverChanged = false;
 
 static void printAt(int x, int y, const char *text, uint16_t color, uint16_t bg = COL_BG){
   tft.setTextSize(1);
@@ -127,9 +131,9 @@ static void drawCoverPlaceholder(){
   tft.fillTriangle(COVER_X + 27, COVER_Y + 18, COVER_X + 27, COVER_Y + 24, COVER_X + 47, COVER_Y + 20, COL_MUTED);
 }
 
-//JPEG harus 64x64. Fase 5 tinggal mengganti buffer contoh dengan cover dari Spotify
-static void drawCover(const uint8_t *jpg, size_t len){
-  if(TJpgDec.drawJpg(COVER_X, COVER_Y, jpg, len) != JDR_OK){
+//JPEG maksimal 64x64, jika kosong/gagal decode pakai placeholder
+static void drawCover(){
+  if(coverLen == 0 || TJpgDec.drawJpg(COVER_X, COVER_Y, coverJpg, coverLen) != JDR_OK){
     drawCoverPlaceholder();
   }
 }
@@ -226,13 +230,11 @@ static void renderPlayerScreen(const PlayerState &state){
 
   bool songChanged = strcmp(state.currentTitle, drawn.currentTitle) != 0
     || strcmp(state.currentArtist, drawn.currentArtist) != 0;
+  if(full || songChanged || coverChanged){
+    drawCover();
+    coverChanged = false;
+  }
   if(full || songChanged){
-    if(state.durationMs > 0){
-      drawCover(SAMPLE_COVER_JPG, sizeof(SAMPLE_COVER_JPG));
-    }
-    else{
-      drawCoverPlaceholder();
-    }
     drawTitle(state.currentTitle);
     printInfoLine(ARTIST_Y, state.currentArtist, strlen(state.currentArtist), COL_MUTED);
   }
@@ -281,6 +283,17 @@ void displaySetBacklight(bool on){
   digitalWrite(TFT_BL_PIN, on ? HIGH : LOW);
   if(on){
     screenAsleep = false;
+  }
+}
+
+void displaySetCover(const uint8_t *jpg, size_t len){
+  if(xSemaphoreTake(mutexDisplay, pdMS_TO_TICKS(500)) == pdTRUE){
+    coverLen = (jpg != NULL && len <= sizeof(coverJpg)) ? len : 0;
+    if(coverLen > 0){
+      memcpy(coverJpg, jpg, coverLen);
+    }
+    coverChanged = true;
+    xSemaphoreGive(mutexDisplay);
   }
 }
 
