@@ -38,3 +38,14 @@
 
 //Durasi lagu dummy (3:20) sampai ada data dari Spotify
 #define SONG_DUMMY_DURATION_MS 200000UL
+
+//WiFi & Spotify (Fase 5)
+#define WIFI_CONNECT_TIMEOUT_MS 15000
+#define SPOTIFY_HTTP_TIMEOUT_MS 5000
+#define SPOTIFY_POLL_MS 3000          //interval sinkron Now Playing
+#define SPOTIFY_POST_CMD_POLL_MS 1000 //sinkron ulang setelah perintah
+#define SPOTIFY_TOKEN_MAX_LEN 400
+#define SPOTIFY_URI_MAX_LEN 64
+#define COVER_URL_MAX_LEN 128
+#define COVER_MAX_PX 64
+#define COVER_MAX_BYTES 8192

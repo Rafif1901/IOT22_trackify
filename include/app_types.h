@@ -37,5 +37,6 @@ struct PlayerState{
   int volume;
   ButtonMode activeMode;
   uint8_t queuedCount;
+  bool wifiConnected;
   bool stateDirty;
 };
