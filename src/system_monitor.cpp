@@ -1,5 +1,6 @@
 #include "system_monitor.h"
 #include "spotify_client.h"
+#include "wifi_manager.h"
 #include "config.h"
 #include <WiFi.h>
 
@@ -80,8 +81,9 @@ static void printReport(){
   formatUptime(uptime, sizeof(uptime), millis() / 1000);
   Serial.printf("\n[Health] up %s | heap %lu B (min %lu, max block %lu)\n",
     uptime, (unsigned long)freeHeap, (unsigned long)minHeap, (unsigned long)maxBlock);
-  Serial.printf("[Health] WiFi %s (RSSI %d dBm) | token refresh %lu\n",
+  Serial.printf("[Health] WiFi %s (RSSI %d dBm), reconnect %lu | token refresh %lu\n",
     wifiUp ? "up" : "down", rssi,
+    (unsigned long)wifiGetReconnectCount(),
     (unsigned long)spotifyGetTokenRefreshCount());
   Serial.print("[Health] stack free (byte):");
   for(uint8_t i = 0; i < taskCount; i++){
@@ -101,6 +103,7 @@ void HealthTask(void * pvParameters){
   uint32_t nextReportMs = millis() + HEALTH_FIRST_REPORT_MS;
   while(true){
     bool requested = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(HEALTH_TICK_MS)) > 0;
+    wifiMaintain();
 
     if(requested || (int32_t)(millis() - nextReportMs) >= 0){
       printReport();

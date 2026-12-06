@@ -4,6 +4,7 @@
 //Fase 7: monitoring kesehatan sistem (stack tiap task, heap, uptime, WiFi, token Spotify).
 //HealthTask mencetak laporan [Health] ke Serial Monitor tiap HEALTH_REPORT_MS, dan
 //mencetak [WARN] kalau sisa stack atau heap di bawah ambang batas.
+//HealthTask juga memanggil wifiMaintain() tiap detik untuk memulihkan WiFi yang putus.
 
 void initSystemMonitor();
 

@@ -75,6 +75,11 @@ static String urlEncode(const char *text){
 }
 
 bool spotifyConnectWiFi(){
+  //Tanpa verifikasi sertifikat (cukup untuk proyek kuliah). Diatur sebelum connect supaya
+  //tetap berlaku kalau WiFi baru tersambung belakangan (lewat wifiMaintain)
+  apiClient.setInsecure();
+  apiHttp.setReuse(true);
+
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   Serial.printf("[WiFi] Connecting to %s", WIFI_SSID);
@@ -90,10 +95,6 @@ bool spotifyConnectWiFi(){
     return false;
   }
   Serial.printf("\n[WiFi] Connected, IP: %s\n", WiFi.localIP().toString().c_str());
-
-  //Tanpa verifikasi sertifikat (cukup untuk proyek kuliah)
-  apiClient.setInsecure();
-  apiHttp.setReuse(true);
   return true;
 }
 

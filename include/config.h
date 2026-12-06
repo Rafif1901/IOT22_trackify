@@ -59,3 +59,4 @@
 #define HEALTH_HEAP_WARN_BYTES 20000  //peringatan kalau heap bebas < ini (TLS butuh sekitar 40 KB)
 #define HEALTH_MAX_TASKS 8
 #define HEALTH_STACK_BYTES 3072
+#define WIFI_RECOVER_MS 20000         //masih putus selama ini -> WiFi.begin() ulang
