@@ -4,6 +4,7 @@
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
+#include <Preferences.h>
 
 static const char *API_BASE = "https://api.spotify.com/v1";
 static const char *TOKEN_URL = "https://accounts.spotify.com/api/token";
@@ -14,6 +15,48 @@ static HTTPClient apiHttp;
 static char accessToken[SPOTIFY_TOKEN_MAX_LEN] = "";
 static uint32_t tokenExpiresAtMs = 0;           //millis() saat token perlu di-refresh lagi
 static volatile uint32_t tokenRefreshCount = 0; //bukti auto-refresh saat uji > 1 jam
+
+//Spotify kadang mengirim refresh token baru. Token itu disimpan di NVS supaya tetap dipakai
+//setelah restart. Kunci "src" mencatat token secrets.h saat itu: kalau secrets.h diganti,
+//token di NVS diabaikan.
+static const char *NVS_NAMESPACE = "spotify";
+static String refreshToken;
+
+static void loadRefreshToken(){
+  refreshToken = SPOTIFY_REFRESH_TOKEN;
+  Preferences prefs;
+  if(!prefs.begin(NVS_NAMESPACE, true)){
+    return; //namespace belum pernah dibuat
+  }
+  String savedFor = prefs.getString("src", "");
+  String saved = prefs.getString("rt", "");
+  prefs.end();
+
+  if(saved.length() > 0 && savedFor == SPOTIFY_REFRESH_TOKEN){
+    refreshToken = saved;
+    Serial.println("[Spotify] Using refresh token saved in NVS");
+  }
+}
+
+static void saveRefreshToken(const char *token){
+  Preferences prefs;
+  if(!prefs.begin(NVS_NAMESPACE, false)){
+    Serial.println("[Spotify] [WARN] Cannot open NVS, new refresh token kept in RAM only");
+    return;
+  }
+  prefs.putString("src", SPOTIFY_REFRESH_TOKEN);
+  prefs.putString("rt", token);
+  prefs.end();
+  Serial.println("[Spotify] New refresh token saved to NVS");
+}
+
+static void clearSavedRefreshToken(){
+  Preferences prefs;
+  if(prefs.begin(NVS_NAMESPACE, false)){
+    prefs.clear();
+    prefs.end();
+  }
+}
 
 static String urlEncode(const char *text){
   String out;
@@ -62,6 +105,9 @@ bool spotifyRefreshAccessToken(){
   if(!spotifyIsWiFiConnected()){
     return false;
   }
+  if(refreshToken.length() == 0){
+    loadRefreshToken();
+  }
 
   WiFiClientSecure client;
   client.setInsecure();
@@ -71,12 +117,18 @@ bool spotifyRefreshAccessToken(){
   http.setAuthorization(SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET);
   http.addHeader("Content-Type", "application/x-www-form-urlencoded");
 
-  int code = http.POST(String("grant_type=refresh_token&refresh_token=") + SPOTIFY_REFRESH_TOKEN);
+  int code = http.POST(String("grant_type=refresh_token&refresh_token=") + refreshToken);
   String body = http.getString();
   http.end();
 
   if(code != 200){
     Serial.printf("[Spotify] Token refresh failed (HTTP %d): %s\n", code, body.c_str());
+    //Token dari NVS ditolak (mis. dicabut): kembali ke token secrets.h untuk percobaan berikutnya
+    if((code == 400 || code == 401) && refreshToken != SPOTIFY_REFRESH_TOKEN){
+      Serial.println("[Spotify] Saved refresh token rejected, falling back to secrets.h token");
+      refreshToken = SPOTIFY_REFRESH_TOKEN;
+      clearSavedRefreshToken();
+    }
     return false;
   }
 
@@ -92,6 +144,12 @@ bool spotifyRefreshAccessToken(){
   uint32_t validS = (expiresIn > SPOTIFY_TOKEN_MARGIN_S * 2) ? expiresIn - SPOTIFY_TOKEN_MARGIN_S : expiresIn / 2;
   tokenExpiresAtMs = millis() + validS * 1000UL;
   tokenRefreshCount++;
+
+  const char *newRefresh = doc["refresh_token"] | "";
+  if(newRefresh[0] != '\0' && refreshToken != newRefresh){
+    refreshToken = newRefresh;
+    saveRefreshToken(newRefresh);
+  }
 
   Serial.printf("[Spotify] Access token OK (expires in %lus)\n", (unsigned long)expiresIn);
   return true;
