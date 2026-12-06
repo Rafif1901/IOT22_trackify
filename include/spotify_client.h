@@ -23,6 +23,7 @@ struct SpotifyPlayback{
 bool spotifyConnectWiFi();
 bool spotifyIsWiFiConnected();
 bool spotifyRefreshAccessToken();
+uint32_t spotifyGetTokenRefreshCount(); //berapa kali access token berhasil di-refresh
 
 bool spotifyPlay();
 bool spotifyPlayUri(const char *uri);

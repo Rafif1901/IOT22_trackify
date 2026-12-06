@@ -45,6 +45,7 @@
 #define SPOTIFY_POLL_MS 3000          //interval sinkron Now Playing
 #define SPOTIFY_POST_CMD_POLL_MS 1000 //sinkron ulang setelah perintah
 #define SPOTIFY_TOKEN_MAX_LEN 400
+#define SPOTIFY_TOKEN_MARGIN_S 60     //refresh access token 60 detik sebelum kedaluwarsa
 #define SPOTIFY_URI_MAX_LEN 64
 #define COVER_URL_MAX_LEN 128
 #define COVER_MAX_PX 64

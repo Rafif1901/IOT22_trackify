@@ -12,6 +12,8 @@ static const char *TOKEN_URL = "https://accounts.spotify.com/api/token";
 static WiFiClientSecure apiClient;
 static HTTPClient apiHttp;
 static char accessToken[SPOTIFY_TOKEN_MAX_LEN] = "";
+static uint32_t tokenExpiresAtMs = 0;           //millis() saat token perlu di-refresh lagi
+static volatile uint32_t tokenRefreshCount = 0; //bukti auto-refresh saat uji > 1 jam
 
 static String urlEncode(const char *text){
   String out;
@@ -84,20 +86,26 @@ bool spotifyRefreshAccessToken(){
     return false;
   }
   snprintf(accessToken, sizeof(accessToken), "%s", doc["access_token"].as<const char*>());
-  Serial.printf("[Spotify] Access token OK (expires in %ds)\n", doc["expires_in"].as<int>());
+
+  //Refresh lagi SPOTIFY_TOKEN_MARGIN_S detik sebelum kedaluwarsa (token Spotify berlaku 1 jam)
+  uint32_t expiresIn = doc["expires_in"] | 3600;
+  uint32_t validS = (expiresIn > SPOTIFY_TOKEN_MARGIN_S * 2) ? expiresIn - SPOTIFY_TOKEN_MARGIN_S : expiresIn / 2;
+  tokenExpiresAtMs = millis() + validS * 1000UL;
+  tokenRefreshCount++;
+
+  Serial.printf("[Spotify] Access token OK (expires in %lus)\n", (unsigned long)expiresIn);
   return true;
 }
 
-//Kirim request ke Web API, body respons 200 disimpan ke response (jika tidak NULL)
-static int apiRequest(const char *method, const String &path, const String &body, String *response){
-  if(!spotifyIsWiFiConnected()){
-    Serial.println("[Spotify] WiFi not connected");
-    return -1;
-  }
-  if(accessToken[0] == '\0' && !spotifyRefreshAccessToken()){
-    return -1;
-  }
+uint32_t spotifyGetTokenRefreshCount(){
+  return tokenRefreshCount;
+}
 
+static bool tokenNeedsRefresh(){
+  return accessToken[0] == '\0' || (int32_t)(millis() - tokenExpiresAtMs) >= 0;
+}
+
+static int sendApiRequest(const char *method, const String &path, const String &body, String *response){
   apiHttp.begin(apiClient, String(API_BASE) + path);
   apiHttp.setTimeout(SPOTIFY_HTTP_TIMEOUT_MS);
   apiHttp.addHeader("Authorization", String("Bearer ") + accessToken);
@@ -117,6 +125,27 @@ static int apiRequest(const char *method, const String &path, const String &body
     Serial.printf("[Spotify] %s %s -> HTTP %d %s\n", method, path.c_str(), code, err.c_str());
   }
   apiHttp.end();
+  return code;
+}
+
+//Kirim request ke Web API, body respons 200 disimpan ke response (jika tidak NULL)
+static int apiRequest(const char *method, const String &path, const String &body, String *response){
+  if(!spotifyIsWiFiConnected()){
+    Serial.println("[Spotify] WiFi not connected");
+    return -1;
+  }
+  if(tokenNeedsRefresh() && !spotifyRefreshAccessToken()){
+    return -1;
+  }
+
+  int code = sendApiRequest(method, path, body, response);
+  if(code == 401){
+    //Token ditolak sebelum waktunya (mis. dicabut), refresh lalu coba sekali lagi
+    Serial.println("[Spotify] Access token rejected, refreshing and retrying");
+    if(spotifyRefreshAccessToken()){
+      code = sendApiRequest(method, path, body, response);
+    }
+  }
   return code;
 }
 
