@@ -50,3 +50,12 @@
 #define COVER_URL_MAX_LEN 128
 #define COVER_MAX_PX 64
 #define COVER_MAX_BYTES 8192
+
+//Stabilisasi & monitoring (Fase 7)
+#define HEALTH_TICK_MS 1000           //HealthTask bangun tiap 1 detik
+#define HEALTH_REPORT_MS 60000        //laporan kesehatan ke Serial tiap 1 menit
+#define HEALTH_FIRST_REPORT_MS 10000  //laporan pertama 10 detik setelah boot
+#define HEALTH_STACK_WARN_BYTES 512   //peringatan kalau sisa stack task < ini
+#define HEALTH_HEAP_WARN_BYTES 20000  //peringatan kalau heap bebas < ini (TLS butuh sekitar 40 KB)
+#define HEALTH_MAX_TASKS 8
+#define HEALTH_STACK_BYTES 3072
