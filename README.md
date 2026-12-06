@@ -41,7 +41,7 @@ tags: IoT, ESP32, FreeRTOS, PlatformIO, Spotify-API, MQTT, Node-RED, Blynk
 | **Fase 4** | Power Management: tombol idle untuk **Light Sleep** & *GPIO wake-up* | Offline | Modul 5, 8 |
 | **Fase 5** | Koneksi WiFi, Spotify OAuth2 (Refresh Token), & eksekusi perintah via HTTPS + JSON | **Online** | Modul 7 |
 | **Fase 6** | Integrasi MQTT Broker & Dashboard **Node-RED / Blynk** (*Now Playing* & remote) | **Online** | Modul 7, 9 |
-| **Fase 7** | Integrasi penuh, *auto-reconnect* WiFi/MQTT pasca-sleep, *auto-refresh* token, & uji stabilitas | **Online** | Semua Modul |
+| **Fase 7** | Integrasi penuh, *auto-reconnect* WiFi pasca-sleep, *auto-refresh* token, monitoring kesehatan sistem, & uji stabilitas | **Online** | Semua Modul |
 
 ---
 
@@ -102,9 +102,9 @@ Seluruh sumber input (Serial Monitor, Push Button, dan Dashboard MQTT) menghasil
 * **Subscribe Perintah (Dashboard $\rightarrow$ ESP32):** ESP32 berlangganan topik MQTT perintah sehingga tombol virtual di Dashboard Node-RED / Blynk dapat mengirim instruksi yang langsung diteruskan ke `command_queue` yang sama.
 
 ### I. Stabilisasi & Pemulihan Sistem (Fase 7)
-* **Auto-Reconnect Pasca-Sleep:** Setelah ESP32 bangun dari *Light Sleep*, modul jaringan otomatis memeriksa koneksi WiFi dan MQTT Broker lalu menyambung ulang secara *non-blocking*.
-* **Auto-Refresh Token:** Memantau masa berlaku `Access Token` Spotify (tiap 3600 detik / jika mendapat HTTP `401 Unauthorized`) dan memperbarui token secara otomatis menggunakan `Refresh Token`.
-* **Monitoring Kesehatan Sistem:** Pemantauan sisa stack task (`uxTaskGetStackHighWaterMark`) dan *heap* bebas (`ESP.getFreeHeap()`) untuk mencegah *stack overflow* atau *memory leak* saat TLS (HTTPS) dan MQTT berjalan bersamaan.
+* **Auto-Reconnect Pasca-Sleep:** WiFi dimatikan dengan rapi sebelum *Light Sleep* dan disambung ulang secara *non-blocking* setelah ESP32 bangun. Kalau WiFi masih putus 20 detik setelah percobaan terakhir, koneksi dimulai ulang dari awal.
+* **Auto-Refresh Token:** `Access Token` Spotify di-refresh 60 detik sebelum kedaluwarsa (token berlaku 3600 detik), dan request diulang sekali kalau mendapat HTTP `401 Unauthorized`. Refresh token baru dari Spotify disimpan di NVS.
+* **Monitoring Kesehatan Sistem:** `HealthTask` mencetak laporan `[Health]` ke Serial Monitor tiap 60 detik (atau saat perintah `health`): uptime, heap bebas (`ESP.getFreeHeap()`), sisa stack setiap task (`uxTaskGetStackHighWaterMark`), sinyal WiFi, jumlah reconnect, dan jumlah refresh token. Detail dan prosedur uji ada di [docs/fase7_stabilitas.md](docs/fase7_stabilitas.md).
 
 ---
 
@@ -167,10 +167,11 @@ flowchart LR
 | :--- | :---: | :---: | :---: | :---: | :--- | :--- |
 | `CommandExecutorTask` | 0, 5 | Core 1 | 3 | `6144` | Event-driven (`command_queue`) | Mengeksekusi perintah lokal (Fase 0–4) & request HTTPS Spotify API (Fase 5–7) |
 | `ButtonModeTask` | 2 | Core 1 | 2 | `4096` | Periodik `20 ms` | Debouncing 3 push button & kontrol `modeTimerHandle` |
-| `PowerTask` | 4, 7 | Core 1 | 2 | `4096` | Periodik `50 ms` | Mengelola Light Sleep, wake-up, & flag reconnect pasca-sleep |
+| `PowerTask` | 4, 7 | Core 1 | 2 | `4096` | Periodik `50 ms` | Mengelola Light Sleep, wake-up, & mematikan/menyalakan WiFi di sekitar sleep |
 | `InputSerialTask` | 1 | Core 0 | 1 | `4096` | Periodik `100 ms` | Membaca Serial Monitor, parsing command & `!play` ke `song_queue` |
 | `DisplayTask` | 3 | Core 0 | 1 | `4096` | Periodik `150 ms` | Menyalin `globalPlayerState` saat `stateDirty` & merender layar TFT |
 | `MqttDashboardTask` | 6, 7 | Core 0 | 1 | `6144` | Periodik `100 ms` | Menjaga koneksi WiFi/MQTT, publish metadata ke Node-RED/Blynk, & terima remote cmd |
+| `HealthTask` | 7 | Core 0 | 1 | `3072` | Periodik `1 s`, laporan tiap `60 s` | Memulihkan WiFi yang putus & mencetak laporan kesehatan sistem ke Serial |
 
 ---
 
@@ -191,7 +192,9 @@ trackify/
 │   ├── display_ui.h             # [Fase 3] Prototipe init, DisplayTask, & sleep UI
 │   ├── power_manager.h          # [Fase 4, 7] Prototipe init & PowerTask
 │   ├── spotify_client.h         # [Fase 5, 7] Prototipe WiFi, OAuth2, & Spotify HTTPS API
-│   └── mqtt_dashboard.h         # [Fase 6, 7] Prototipe MQTT client & MqttDashboardTask
+│   ├── mqtt_dashboard.h         # [Fase 6, 7] Prototipe MQTT client & MqttDashboardTask
+│   ├── wifi_manager.h           # [Fase 7] Prototipe pemulihan WiFi & WiFi di sekitar sleep
+│   └── system_monitor.h         # [Fase 7] Prototipe HealthTask & registrasi task
 └── src/
     ├── main.cpp                 # [Fase 0-7] Entry point, init seluruh modul, & create tasks
     ├── shared_resources.cpp     # [Fase 0] Alokasi asli Queue, Mutex, Timer, State
@@ -202,7 +205,9 @@ trackify/
     ├── display_ui.cpp           # [Fase 3] Rendering UI layar TFT 1.77" 160x128
     ├── power_manager.cpp        # [Fase 4, 7] Light Sleep, wake-up, & trigger reconnect
     ├── spotify_client.cpp       # [Fase 5, 7] Implementasi HTTPSClient, OAuth2, & ArduinoJson
-    └── mqtt_dashboard.cpp       # [Fase 6, 7] Implementasi PubSubClient & sync Dashboard
+    ├── mqtt_dashboard.cpp       # [Fase 6, 7] Implementasi PubSubClient & sync Dashboard
+    ├── wifi_manager.cpp         # [Fase 7] wifiMaintain(), penghitung reconnect, WiFi off/on saat sleep
+    └── system_monitor.cpp       # [Fase 7] Laporan kesehatan stack, heap, uptime, & WiFi
 ```
 
 ### Rincian Spesifikasi per File
@@ -230,13 +235,17 @@ trackify/
 10. **`display_ui.h/.cpp` `[Fase 3]`**
     * `DisplayTask` menyalin `globalPlayerState` secara singkat via `mutexState` (*snapshot pattern*), lalu menggambar antarmuka ke TFT `1.77" 160x128` (`Adafruit_ST7735`) di dalam `mutexDisplay`. Menyediakan helper `displayShowSleepScreen()` dan `displaySetBacklight()`.
 11. **`power_manager.h/.cpp` `[Fase 4, 7]`**
-    * `PowerTask` mendeteksi penekanan `BTN_SLEEP`, mematikan layar, menjalankan `esp_light_sleep_start()` dengan *GPIO wake-up*, menyalakan kembali layar saat bangun, membunyikan buzzer 1x, dan di Fase 7 memicu pengecekan ulang koneksi WiFi/MQTT.
+    * `PowerTask` mendeteksi penekanan `BTN_SLEEP`, mematikan layar, menjalankan `esp_light_sleep_start()` dengan *GPIO wake-up*, menyalakan kembali layar saat bangun, membunyikan buzzer 1x, dan di Fase 7 mematikan WiFi sebelum sleep lalu menyambungkannya lagi setelah bangun.
 12. **`spotify_client.h/.cpp` `[Fase 5, 7]`**
     * Mengelola koneksi WiFi (`WiFi.h`), klien TLS (`WiFiClientSecure` + `HTTPClient`), autentikasi & *auto-refresh* Spotify OAuth2 `Access Token`, pencarian URI lagu (`GET /v1/search`), eksekusi kontrol playback, serta polling metadata *Now Playing* dengan `ArduinoJson`.
 13. **`mqtt_dashboard.h/.cpp` `[Fase 6, 7]`**
     * `MqttDashboardTask` mengelola koneksi ke MQTT Broker (`PubSubClient`), mempublikasikan JSON status `globalPlayerState` ke Dashboard **Node-RED / Blynk** setiap kali `mqttDirty` aktif, dan mem-parsing pesan masuk dari topik subscribe untuk dikirim ke `command_queue`.
 14. **`src/main.cpp` `[Fase 0–7]`**
-    * Menginisialisasi Serial, seluruh modul `init...()`, koneksi awal WiFi/Spotify/MQTT (Fase 5–6), lalu membuat seluruh task FreeRTOS menggunakan `xTaskCreatePinnedToCore`.
+    * Menginisialisasi Serial, seluruh modul `init...()`, koneksi awal WiFi/Spotify/MQTT (Fase 5–6), lalu membuat seluruh task FreeRTOS menggunakan `xTaskCreatePinnedToCore`. Di Fase 7 juga membuat `HealthTask` dan mendaftarkan semua task untuk dipantau.
+15. **`wifi_manager.h/.cpp` `[Fase 7]`**
+    * `wifiMaintain()` (dipanggil `HealthTask` tiap detik) mencatat putus/sambung WiFi dan memulai ulang koneksi kalau masih putus 20 detik setelah percobaan terakhir. `wifiPrepareForSleep()` / `wifiResumeAfterSleep()` dipanggil `PowerTask` di sekitar Light Sleep.
+16. **`system_monitor.h/.cpp` `[Fase 7]`**
+    * `HealthTask` mencetak laporan `[Health]` (uptime, heap, sisa stack setiap task, WiFi, reconnect, refresh token) dan peringatan `[WARN]` kalau stack < 512 byte atau heap < 20 KB.
 
 ---
 
@@ -266,4 +275,4 @@ trackify/
 3. **Verifikasi Light Sleep (Fase 4):** Tekan `BTN_SLEEP` $\rightarrow$ layar menampilkan `"SLEEP MODE"` lalu mati. Tekan lagi $\rightarrow$ sistem bangun dengan 1x beep dan seluruh isi `song_queue` serta `globalPlayerState` tetap utuh.
 4. **Verifikasi Spotify API (Fase 5):** Tekan tombol `PLAY`, `NEXT`, `VOL+`, atau kirim `!play <judul>` $\rightarrow$ aplikasi Spotify di HP/laptop merespons sesuai perintah dan layar TFT menampilkan judul lagu aktual dari JSON Spotify.
 5. **Verifikasi MQTT & Dashboard (Fase 6):** Ubah lagu/volume dari tombol fisik $\rightarrow$ Dashboard Node-RED/Blynk otomatis ter-update; klik tombol kontrol di Dashboard $\rightarrow$ ESP32 menerima pesan MQTT dan mengeksekusi perintah ke Spotify.
-6. **Verifikasi Stabilitas (Fase 7):** Uji putus-sambung WiFi, bangun dari Light Sleep lalu langsung tekan tombol aksi, serta jalankan sistem > 1 jam untuk memastikan *auto-refresh* token Spotify berjalan tanpa crash.
+6. **Verifikasi Stabilitas (Fase 7):** Uji putus-sambung WiFi, bangun dari Light Sleep lalu langsung tekan tombol aksi, serta jalankan sistem > 1 jam untuk memastikan *auto-refresh* token Spotify berjalan tanpa crash. Prosedur lengkap dan tabel hasil ada di [docs/fase7_stabilitas.md](docs/fase7_stabilitas.md).

@@ -1,6 +1,7 @@
 #include "serial_input.h"
 #include "shared_resources.h"
 #include "buzzer_feedback.h"
+#include "system_monitor.h"
 #include "app_types.h"
 #include "config.h"
 
@@ -67,7 +68,7 @@ void InputSerialTask(void * pvParameters){
   TickType_t prevWakeTime = xTaskGetTickCount();
   const TickType_t interval = pdMS_TO_TICKS(100);
 
-  Serial.println("[InputSerialTask] Commands: play | pause | next | prev | vol+ | vol- | !play <Song Title> | <Artist Name>");
+  Serial.println("[InputSerialTask] Commands: play | pause | next | prev | vol+ | vol- | !play <Song Title> | <Artist Name> | health");
 
   while(true){
     if(Serial.available()){
@@ -95,6 +96,9 @@ void InputSerialTask(void * pvParameters){
         }
         else if(lowerLine == "vol-" || lowerLine == "voldown"){
           sendSerialCommand(CMD_VOL_DOWN);
+        }
+        else if(lowerLine == "health"){
+          systemMonitorRequestReport(); //Fase 7: laporan kesehatan saat itu juga
         }
         else if(lowerLine.startsWith("!play ")){
           String payload = line.substring(6);
