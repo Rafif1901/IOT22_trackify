@@ -98,14 +98,13 @@ Alur kerja `CommandExecutorTask`:
 Prasyarat: PlatformIO, akun Spotify Premium, dan WiFi 2,4 GHz.
 
 1. Clone repository ini dan buka dengan PlatformIO.
-2. Salin `include/secrets_example.h` menjadi `include/secrets.h`, lalu isi kredensial WiFi dan Spotify. File ini tidak ikut di-commit. Cara mendapatkan refresh token ada di [docs/fase5_spotify.md](docs/fase5_spotify.md).
+2. Salin `include/secrets_example.h` menjadi `include/secrets.h`, lalu isi kredensial WiFi dan Spotify. File ini tidak ikut di-commit.
 3. Build dan upload, lalu buka Serial Monitor pada 115200 baud:
    ```
    pio run -t upload
    pio device monitor
    ```
 
-Tanpa kredensial Spotify, firmware berjalan dalam mode offline yang menyimulasikan pemutaran.
 
 ### Cara menggunakan
 
@@ -133,15 +132,12 @@ Buzzer berbunyi satu kali saat mode berganti atau perangkat bangun. Dua bunyi be
 ```
 include/    header, konfigurasi pin, dan template kredensial
 src/        kode firmware, satu file per modul
-tools/      skrip pengambil refresh token Spotify
-docs/       dokumentasi tiap fase, spesifikasi awal, dan gambar
+docs/       laporan dan gambar
 ```
 
 ## III. Testing and Evaluation
 
 ### Uji fungsional
-
-<!-- TODO: isi kolom Hasil setelah pengujian di alat. Samakan dengan Tabel 12 di laporan. -->
 
 | No. | Pengujian | Hasil yang diharapkan | Hasil |
 | :---: | :--- | :--- | :---: |
