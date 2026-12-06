@@ -12,6 +12,7 @@ Trackify adalah remote Spotify berbasis ESP32 dan FreeRTOS. Perangkat ini mengen
 | Kamila Salma Fathiyya | Stabilitas dan pemantauan sistem (Fase 6) |
 | Eugenia Huwaida Imtinan | Layar TFT, antarmuka layar, dan pengujian fungsional |
 
+Video Demo Trackify :
 [![Demo Trackify](docs/images/thumbnail_demo.png)](https://youtu.be/EW0ltS1JdLM?si=5OTu7Xlw2fQ_0MHE)
 
 ---
