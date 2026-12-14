@@ -44,6 +44,10 @@
 #define SPOTIFY_HTTP_TIMEOUT_MS 5000
 #define SPOTIFY_POLL_MS 3000          //interval sinkron Now Playing
 #define SPOTIFY_POST_CMD_POLL_MS 1000 //sinkron ulang setelah perintah
+#define QUEUE_RETRY_MS 10000          //jeda coba lagi kalau lagu gagal dikirim ke antrean Spotify
+#define QUEUE_CHECK_MS 30000          //interval mencocokkan angka Q dengan antrean Spotify
+#define QUEUE_SETTLE_MS 5000          //lagu yang baru dikirim belum tentu langsung muncul di antrean Spotify
+#define EXECUTOR_IDLE_MS 500          //paling lama menunggu sebelum mengecek song_queue
 #define SPOTIFY_TOKEN_MAX_LEN 400
 #define SPOTIFY_TOKEN_MARGIN_S 60     //refresh access token 60 detik sebelum kedaluwarsa
 #define SPOTIFY_URI_MAX_LEN 64

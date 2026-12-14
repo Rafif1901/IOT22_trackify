@@ -122,7 +122,7 @@ Serial Monitor menerima perintah berikut:
 | :--- | :--- |
 | `play`, `pause`, `next`, `prev` | Kontrol pemutaran |
 | `vol+`, `vol-`, `vol <0-100>` | Pengaturan volume |
-| `!play <judul> \| <artis>` | Menambahkan lagu ke antrean. Lagu diputar saat `next`, atau `play` jika tidak ada lagu aktif |
+| `!play <judul> \| <artis>` | Menambahkan lagu ke antrean Spotify. Lagu diputar setelah lagu saat ini selesai, atau langsung dengan `next` |
 | `health` | Menampilkan laporan kondisi sistem |
 
 Buzzer berbunyi satu kali saat mode berganti atau perangkat bangun. Dua bunyi berarti permintaan gagal, lagu tidak ditemukan, atau antrean penuh.

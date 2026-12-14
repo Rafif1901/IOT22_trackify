@@ -19,6 +19,12 @@ struct SpotifyPlayback{
   SpotifyTrack track;
 };
 
+enum SearchResult{
+  SEARCH_FOUND,
+  SEARCH_NOT_FOUND, //tidak ada hasil, percuma dicoba lagi
+  SEARCH_ERROR      //gangguan jaringan/API, boleh dicoba lagi
+};
+
 //Selain spotifyConnectWiFi(), hanya dipanggil dari CommandExecutorTask
 bool spotifyConnectWiFi();
 bool spotifyIsWiFiConnected();
@@ -26,12 +32,14 @@ bool spotifyRefreshAccessToken();
 uint32_t spotifyGetTokenRefreshCount(); //berapa kali access token berhasil di-refresh
 
 bool spotifyPlay();
-bool spotifyPlayUri(const char *uri);
+bool spotifyAddToQueue(const char *uri);
 bool spotifyPause();
 bool spotifyNext();
 bool spotifyPrevious();
 bool spotifySetVolume(int percent);
 
-bool spotifySearchTrack(const char *title, const char *artist, SpotifyTrack &out);
+SearchResult spotifySearchTrack(const char *title, const char *artist, SpotifyTrack &out);
 bool spotifyGetPlayback(SpotifyPlayback &out);
+//found[i] = true kalau uris[i] masih ada di antrean Spotify
+bool spotifyFindInQueue(const char uris[][SPOTIFY_URI_MAX_LEN], size_t count, bool *found);
 bool spotifyDownloadCover(const char *url, uint8_t *buf, size_t maxLen, size_t &outLen);

@@ -47,13 +47,21 @@ static void handlePlaySongCommand(String payload){
   snprintf(req.title, TITLE_MAX_LEN, "%s", titleStr.c_str());
   snprintf(req.artist, ARTIST_MAX_LEN, "%s", artistStr.c_str());
 
-  if(xQueueSend(song_queue, &req, 0) == pdPASS){
-    uint8_t currentCount = (uint8_t)uxQueueMessagesWaiting(song_queue);
-    if(xSemaphoreTake(mutexState, pdMS_TO_TICKS(100)) == pdTRUE){
-      globalPlayerState.queuedCount = currentCount;
+  //queuedCount diubah bersama song_queue di dalam mutexState supaya angkanya selalu cocok.
+  //Batas 10 juga menghitung lagu yang sudah masuk antrean Spotify tapi belum diputar
+  uint8_t currentCount = 0;
+  bool added = false;
+  if(xSemaphoreTake(mutexState, portMAX_DELAY) == pdTRUE){
+    if(globalPlayerState.queuedCount < SONG_QUEUE_CAP && xQueueSend(song_queue, &req, 0) == pdPASS){
+      globalPlayerState.queuedCount++;
       globalPlayerState.stateDirty = true;
-      xSemaphoreGive(mutexState);
+      added = true;
     }
+    currentCount = globalPlayerState.queuedCount;
+    xSemaphoreGive(mutexState);
+  }
+
+  if(added){
     Serial.printf("[%lu] InputSerialTask : Song added to queue (%u/%d) -> %s | %s\n",
       xTaskGetTickCount(), currentCount, SONG_QUEUE_CAP, req.title, req.artist);
   }
