@@ -217,8 +217,8 @@ bool spotifyPlay(){
   return apiCommand("PUT", "/me/player/play");
 }
 
-bool spotifyPlayUri(const char *uri){
-  return apiCommand("PUT", "/me/player/play", String("{\"uris\":[\"") + uri + "\"]}");
+bool spotifyAddToQueue(const char *uri){
+  return apiCommand("POST", "/me/player/queue?uri=" + urlEncode(uri));
 }
 
 bool spotifyPause(){
@@ -265,7 +265,7 @@ static void parseTrack(JsonObjectConst item, SpotifyTrack &out){
   }
 }
 
-bool spotifySearchTrack(const char *title, const char *artist, SpotifyTrack &out){
+SearchResult spotifySearchTrack(const char *title, const char *artist, SpotifyTrack &out){
   String query = title;
   if(artist[0] != '\0' && strcmp(artist, "Unknown Artist") != 0){
     query += " ";
@@ -273,9 +273,14 @@ bool spotifySearchTrack(const char *title, const char *artist, SpotifyTrack &out
   }
 
   String response;
-  String path = "/search?type=track&limit=1&market=from_token&q=" + urlEncode(query.c_str());
-  if(apiRequest("GET", path, "", &response) != 200){
-    return false;
+  //Tanpa market=from_token karena butuh scope user-read-private (403), negara akun tetap dipakai otomatis
+  String path = "/search?type=track&limit=1&q=" + urlEncode(query.c_str());
+  int code = apiRequest("GET", path, "", &response);
+  if(code == 400 || code == 404){
+    return SEARCH_NOT_FOUND;
+  }
+  if(code != 200){
+    return SEARCH_ERROR;
   }
 
   JsonDocument filter;
@@ -283,15 +288,15 @@ bool spotifySearchTrack(const char *title, const char *artist, SpotifyTrack &out
   JsonDocument doc;
   if(deserializeJson(doc, response, DeserializationOption::Filter(filter)) != DeserializationError::Ok){
     Serial.println("[Spotify] Search JSON parse error");
-    return false;
+    return SEARCH_ERROR;
   }
 
   JsonObjectConst item = doc["tracks"]["items"][0];
   if(item.isNull()){
-    return false;
+    return SEARCH_NOT_FOUND;
   }
   parseTrack(item, out);
-  return out.uri[0] != '\0';
+  return (out.uri[0] != '\0') ? SEARCH_FOUND : SEARCH_NOT_FOUND;
 }
 
 bool spotifyGetPlayback(SpotifyPlayback &out){
@@ -328,6 +333,53 @@ bool spotifyGetPlayback(SpotifyPlayback &out){
   if(!item.isNull()){
     out.hasTrack = true;
     parseTrack(item, out.track);
+  }
+  return true;
+}
+
+bool spotifyFindInQueue(const char uris[][SPOTIFY_URI_MAX_LEN], size_t count, bool *found){
+  for(size_t i = 0; i < count; i++){
+    found[i] = false;
+  }
+  if(!spotifyIsWiFiConnected() || (tokenNeedsRefresh() && !spotifyRefreshAccessToken())){
+    return false;
+  }
+
+  //Respons berisi sampai 20 lagu lengkap, jadi di-parse langsung dari stream agar hemat RAM
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient http;
+  http.useHTTP10(true);
+  http.begin(client, String(API_BASE) + "/me/player/queue");
+  http.setTimeout(SPOTIFY_HTTP_TIMEOUT_MS);
+  http.addHeader("Authorization", String("Bearer ") + accessToken);
+
+  int code = http.GET();
+  if(code != 200){
+    Serial.printf("[Spotify] GET /me/player/queue -> HTTP %d\n", code);
+    http.end();
+    return false;
+  }
+
+  JsonDocument filter;
+  filter["queue"][0]["uri"] = true;
+  JsonDocument doc;
+  DeserializationError err = deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
+  http.end();
+  if(err != DeserializationError::Ok || !doc["queue"].is<JsonArray>()){
+    Serial.printf("[Spotify] Queue JSON parse error: %s\n", err.c_str());
+    return false;
+  }
+
+  //Satu item antrean hanya mencocokkan satu entri, supaya lagu yang sama bisa diantre dua kali
+  for(JsonObjectConst item : doc["queue"].as<JsonArrayConst>()){
+    const char *uri = item["uri"] | "";
+    for(size_t i = 0; i < count; i++){
+      if(!found[i] && strcmp(uris[i], uri) == 0){
+        found[i] = true;
+        break;
+      }
+    }
   }
   return true;
 }

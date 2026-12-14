@@ -47,37 +47,123 @@ static void applyTrack(const SpotifyTrack &track, bool isPlaying, uint32_t progr
   }
 }
 
-static void updateQueuedCount(){
+//Lagu yang sudah masuk antrean Spotify tapi belum diputar, urut dari yang paling awal
+static char sentUris[SONG_QUEUE_CAP][SPOTIFY_URI_MAX_LEN];
+static size_t sentCount = 0;
+static uint32_t lastSentMs = 0;
+static uint32_t nextSendMs = 0;
+static uint32_t nextQueueCheckMs = 0;
+static bool deviceActive = false; //dari polling terakhir, antrean Spotify butuh perangkat aktif
+
+static void decreaseQueuedCount(size_t amount){
+  if(amount == 0){
+    return;
+  }
   if(xSemaphoreTake(mutexState, portMAX_DELAY) == pdTRUE){
-    globalPlayerState.queuedCount = (uint8_t)uxQueueMessagesWaiting(song_queue);
+    uint8_t count = globalPlayerState.queuedCount;
+    globalPlayerState.queuedCount = (count > amount) ? count - amount : 0;
     globalPlayerState.stateDirty = true;
     xSemaphoreGive(mutexState);
   }
 }
 
-//Ambil lagu dari song_queue, cari URI-nya, lalu putar di Spotify
-static bool playNextFromQueue(){
+static bool isDue(uint32_t timeMs){
+  return (int32_t)(millis() - timeMs) >= 0;
+}
+
+static bool canSendSong(){
+  return deviceActive && uxQueueMessagesWaiting(song_queue) > 0 && isDue(nextSendMs);
+}
+
+//Kirim satu lagu dari song_queue ke antrean Spotify. Lagu baru dikeluarkan dari song_queue
+//setelah terkirim atau terbukti tidak ada, jadi tidak hilang saat jaringan gagal
+static bool sendSongToSpotify(){
   SongRequest req;
-  if(xQueueReceive(song_queue, &req, 0) != pdPASS){
+  if(sentCount >= SONG_QUEUE_CAP || xQueuePeek(song_queue, &req, 0) != pdPASS){
     return false;
   }
-  updateQueuedCount();
 
   SpotifyTrack track;
-  if(!spotifySearchTrack(req.title, req.artist, track)){
-    Serial.printf("  -> [WARN] Song not found on Spotify: %s | %s\n", req.title, req.artist);
+  SearchResult result = spotifySearchTrack(req.title, req.artist, track);
+  if(result == SEARCH_NOT_FOUND){
+    Serial.printf("[Queue] [WARN] Song not found on Spotify: %s | %s\n", req.title, req.artist);
+    xQueueReceive(song_queue, &req, 0);
+    decreaseQueuedCount(1);
     buzzerBeep(2);
-    return true;
+    return false;
   }
-  if(!spotifyPlayUri(track.uri)){
-    buzzerBeep(2);
-    return true;
+  if(result == SEARCH_ERROR || !spotifyAddToQueue(track.uri)){
+    Serial.printf("[Queue] [WARN] Failed to send, will retry: %s | %s\n", req.title, req.artist);
+    nextSendMs = millis() + QUEUE_RETRY_MS;
+    return false;
   }
 
-  applyTrack(track, true, 0);
-  Serial.printf("  -> Play from queue: %s - %s (remainder: %u)\n",
-    track.title, track.artist, (unsigned)uxQueueMessagesWaiting(song_queue));
+  xQueueReceive(song_queue, &req, 0);
+  snprintf(sentUris[sentCount], SPOTIFY_URI_MAX_LEN, "%s", track.uri);
+  sentCount++;
+  lastSentMs = millis();
+  nextQueueCheckMs = lastSentMs + QUEUE_CHECK_MS;
+  Serial.printf("[Queue] Added to Spotify queue: %s - %s\n", track.title, track.artist);
   return true;
+}
+
+//Lagu di antrean mulai diputar: hapus lagu itu dan semua yang ada sebelumnya
+static bool removePlayedSong(const char *uri){
+  for(size_t i = 0; i < sentCount; i++){
+    if(strcmp(sentUris[i], uri) == 0){
+      size_t removed = i + 1;
+      memmove(sentUris[0], sentUris[removed], (sentCount - removed) * SPOTIFY_URI_MAX_LEN);
+      sentCount -= removed;
+      decreaseQueuedCount(removed);
+      return true;
+    }
+  }
+  return false;
+}
+
+//Cocokkan dengan antrean asli Spotify, untuk lagu yang lewat tanpa terlihat polling
+//(next beruntun, WiFi putus, light sleep) atau dihapus dari HP
+static void checkSpotifyQueue(){
+  nextQueueCheckMs = millis() + QUEUE_CHECK_MS;
+  bool found[SONG_QUEUE_CAP];
+  if(!spotifyFindInQueue(sentUris, sentCount, found)){
+    return;
+  }
+
+  size_t kept = 0;
+  for(size_t i = 0; i < sentCount; i++){
+    if(found[i]){
+      if(kept != i){
+        memcpy(sentUris[kept], sentUris[i], SPOTIFY_URI_MAX_LEN);
+      }
+      kept++;
+    }
+  }
+  size_t removed = sentCount - kept;
+  sentCount = kept;
+  decreaseQueuedCount(removed);
+}
+
+//Dipanggil tiap polling berhasil yang punya lagu
+static void syncQueue(const char *currentUri){
+  static char lastUri[SPOTIFY_URI_MAX_LEN] = "";
+  if(strcmp(currentUri, lastUri) != 0){
+    snprintf(lastUri, sizeof(lastUri), "%s", currentUri);
+    if(!removePlayedSong(currentUri)){
+      nextQueueCheckMs = millis(); //pindah ke lagu di luar daftar, pastikan Q masih benar
+    }
+  }
+  if(sentCount > 0 && isDue(nextQueueCheckMs) && isDue(lastSentMs + QUEUE_SETTLE_MS)){
+    checkSpotifyQueue();
+  }
+}
+
+//Pastikan lagu dari !play sudah ada di antrean Spotify sebelum skip
+static bool skipToNext(){
+  if(sentCount == 0 && sendSongToSpotify()){
+    vTaskDelay(pdMS_TO_TICKS(EXECUTOR_IDLE_MS)); //beri waktu Spotify mencatat antrean
+  }
+  return spotifyNext();
 }
 
 static bool setVolume(int delta){
@@ -119,8 +205,8 @@ static bool executeCommand(CommandType type){
 
   switch(type){
     case CMD_PLAY:
-      if(!hasSong && playNextFromQueue()){
-        return true;
+      if(!hasSong && (sentCount > 0 || uxQueueMessagesWaiting(song_queue) > 0)){
+        return skipToNext();
       }
       if(!spotifyPlay()){
         return false;
@@ -138,11 +224,8 @@ static bool executeCommand(CommandType type){
       return true;
 
     case CMD_NEXT:
-      if(playNextFromQueue()){
-        return true;
-      }
-      Serial.println("  -> Song queue empty, skip Spotify track");
-      return spotifyNext();
+      Serial.println("  -> Next Spotify track");
+      return skipToNext();
 
     case CMD_PREV:
       Serial.println("  -> Previous Spotify track");
@@ -169,8 +252,11 @@ static void syncNowPlaying(){
     lastOk = ok;
   }
 
+  deviceActive = ok && pb.active;
+
   if(ok && pb.hasTrack){
     applyTrack(pb.track, pb.isPlaying, pb.progressMs);
+    syncQueue(pb.track.uri);
   }
 
   if(xSemaphoreTake(mutexState, portMAX_DELAY) == pdTRUE){
@@ -199,6 +285,12 @@ void CommandExecutorTask(void * pvParameters){
   while(true){
     //Tunggu perintah, kalau timeout berarti saatnya polling Now Playing
     int32_t waitMs = (int32_t)(nextSyncMs - millis());
+    if(canSendSong()){
+      waitMs = 0;
+    }
+    else if(waitMs > EXECUTOR_IDLE_MS){
+      waitMs = EXECUTOR_IDLE_MS;
+    }
     TickType_t wait = (waitMs > 0) ? pdMS_TO_TICKS(waitMs) : 0;
 
     if(xQueueReceive(command_queue, &receivedCmd, wait) == pdPASS){
@@ -212,6 +304,9 @@ void CommandExecutorTask(void * pvParameters){
         buzzerBeep(2);
       }
       nextSyncMs = millis() + SPOTIFY_POST_CMD_POLL_MS;
+    }
+    else if(canSendSong()){
+      sendSongToSpotify();
     }
 
     if((int32_t)(millis() - nextSyncMs) >= 0){

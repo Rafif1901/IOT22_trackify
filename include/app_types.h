@@ -36,7 +36,7 @@ struct PlayerState{
   uint32_t positionStampMs;  //millis() saat positionMs dicatat
   int volume;
   ButtonMode activeMode;
-  uint8_t queuedCount;
+  uint8_t queuedCount;       //lagu dari !play yang belum diputar (belum + sudah dikirim ke Spotify)
   bool wifiConnected;
   bool stateDirty;
 };
